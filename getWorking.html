@@ -1,0 +1,134 @@
+<!DOCTYPE HTML>
+<!--
+Testing Canvas WebGPU
+Last modified: 8/23/25
+-->
+<HTML lang="en">
+	<HEAD>
+		<Title>"Test Canvas"</Title>
+		<script id="SetUp">
+			class WebGPU
+			{
+				constructor()
+				{
+					this.SetupGPU();
+				}
+
+				async SetupGPU()
+				{
+					this.adapter = await navigator.gpu.requestAdapter();
+
+					if(!this.adapter)
+					{ // you may need to go to browser settings to fix this
+						throw new Error("No adapter");
+					}
+
+					this.device = await this.adapter.requestDevice();
+
+					if (!this.device) 
+					{
+						throw new Error("Need a supported browser!");
+						return;
+					}
+					console.log("WebGPU device found!");
+					
+					// Get WebGPU context from canvas and config it 
+					this.canvas = document.querySelector('canvas');
+					this.context = this.canvas.getContext('webgpu');
+					this.presentationFormat = navigator.gpu.getPreferredCanvasFormat();
+					this.context.configure
+					({ // object literal
+						device: this.device,
+						format: this.presentationFormat,
+					});
+					console.log("Created context with device and format");
+					
+					this.cellShaderModule = this.device.createShaderModule 
+					({
+						label: "Simple shader", // first parameter
+						code: `@vertex // second paramter	
+						/*fn vertexMain(@location(0) pos: vec3f) -> @builtin(position) vec4f
+						{
+							return vec4f(.5,.5,.5, 1);
+						}*/
+						
+						fn vertexMain(@builtin(vertex_index) vertexIndex : u32) -> @builtin(position) vec4f 
+						{ // doing it like that article
+							var pos = array<vec2f, 3>(
+								vec2f( 0.0,  0.5),
+								vec2f(-0.5, -0.5),
+								vec2f( 0.5, -0.5)
+							);
+							return vec4f(pos[vertexIndex], 0.0, 1.0);
+						}
+
+						@fragment
+						fn fragmentMain() -> @location(0) vec4f
+						{
+							return vec4f(1, 0, 0, 1); // red
+						}` // all part of second parameter
+					});
+					console.log("Created simple shader!");
+					
+					this.pipeline = this.device.createRenderPipeline
+					({
+						label: "Simple Pipeline",
+						layout: "auto", // or explicit GPUPipelineLayout
+						vertex:
+						{
+							module: this.cellShaderModule, 
+							entryPoint: "vertexMain" // fn from WGSL 
+							// buffers: [...]
+						},
+						fragment: 
+						{
+							module: this.cellShaderModule, 
+							entryPoint: "fragmentMain",
+							targets:
+							[{
+								format: this.presentationFormat
+							}]
+						},
+						primitive:
+						{
+							topology: "triangle-list", // how to interpret vertices
+							cullMode: "back"
+						},
+						// can also set depth stencil and multi-sample vertices
+					});
+					console.log("Created Pipeline!");
+					this.RenderAll(); // envoke function here
+				}
+				
+				RenderAll() 
+				{
+					this.encoder = this.device.createCommandEncoder();
+					this.commandPass = this.encoder.beginRenderPass
+					({
+						label: "My Renderer",
+						colorAttachments:
+						[{
+							view: this.context.getCurrentTexture().createView(),
+							loadOp: "clear",
+							clearValue: { r: 1, g: 1, b: 0.4, a:1 }, // new line
+							storeOp: "store",
+						}]
+					});
+					this.commandPass.setPipeline(this.pipeline);
+					//foreach object we want drawn 
+					// this.commandPass.setVertexBuffer(...); 
+					this.commandPass.draw(3); // draw single triangle
+					this.commandPass.end();
+					this.commandBuffer = this.encoder.finish();
+					this.device.queue.submit([this.commandBuffer]);
+				}
+			}
+		</script>
+	</HEAD>
+	<BODY>
+		<script id="main">
+			GPU = new WebGPU();
+		</script>
+		<canvas width="512" height="512"></canvas>
+	</BODY>
+</HTML>
